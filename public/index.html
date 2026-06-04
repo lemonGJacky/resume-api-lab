@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>简历 API 测试台</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <section class="hero">
+        <div>
+          <p class="eyebrow">Resume API Lab</p>
+          <h1>多中转站简历模型测试台</h1>
+          <p class="muted">本地临时工具，用来对比多个中转站、模型、OCR 模型的耗时和输出效果。</p>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <div>
+            <h2>1. 测试通道</h2>
+            <p class="muted">一个通道代表一个中转站/API 网关。<strong>text</strong> 用于普通简历文本解析，<strong>ocr</strong> 用于图片或 PDF 转图片后的 OCR 解析。</p>
+          </div>
+          <button id="addRunnerBtn" type="button" class="secondary">新增通道</button>
+        </div>
+        <div id="runnerList" class="runner-list"></div>
+        <p class="hint">通道名、URL、模型名和测试设置会保存到本地；API Key 只保存到当前浏览器会话，刷新不丢，关闭标签页/浏览器后会清空。</p>
+      </section>
+
+      <section class="grid">
+        <section class="card">
+          <h2>2. 上传简历</h2>
+          <div id="dropZone" class="drop">
+            <input id="fileInput" type="file" multiple accept=".txt,.md,.json,.csv,.pdf,.docx,.jpg,.jpeg,.png,.webp,.gif,.bmp" />
+            <strong>点击或拖拽文件到这里</strong>
+            <span>text 通道支持 txt/md/pdf/docx 文本提取；ocr 通道支持图片，也支持把 PDF 渲染成图片后识别。</span>
+          </div>
+          <label>
+            或粘贴一份简历正文
+            <textarea id="pastedResume" rows="8" placeholder="把简历文本粘贴到这里，会参与 text 通道测试。"></textarea>
+          </label>
+          <div id="fileList" class="file-list"></div>
+        </section>
+
+        <form id="configForm" class="card">
+          <h2>3. 测试设置</h2>
+          <label>
+            输出模式
+            <select id="outputMode">
+              <option value="resume-text" selected>resume-text：只输出解析后的简历正文</option>
+              <option value="structured-json">structured-json：输出字段/整理/风控 JSON</option>
+            </select>
+          </label>
+          <label>
+            text 通道任务
+            <div class="checks">
+              <label><input type="checkbox" name="task" value="parse" checked /> 字段解析</label>
+              <label><input type="checkbox" name="task" value="polish" /> 正文整理</label>
+              <label><input type="checkbox" name="task" value="insight" /> 风险/面试问题</label>
+            </div>
+          </label>
+          <div class="row">
+            <label>
+              并发数
+              <input id="concurrency" type="number" min="1" max="12" value="3" />
+            </label>
+            <label>
+              普通超时秒数
+              <input id="timeoutSec" type="number" min="10" max="300" value="120" />
+            </label>
+          </div>
+          <div class="row">
+            <label>
+              OCR 超时秒数
+              <input id="ocrTimeoutSec" type="number" min="10" max="420" value="180" />
+            </label>
+            <label>
+              PDF OCR 最大页数
+              <input id="maxPdfPages" type="number" min="1" max="8" value="3" />
+            </label>
+          </div>
+          <div class="row">
+            <label>
+              Temperature
+              <input id="temperature" type="number" min="0" max="2" step="0.1" value="0.1" />
+            </label>
+            <label>
+              最大文本字符数
+              <input id="maxTextChars" type="number" min="2000" max="40000" step="1000" value="16000" />
+            </label>
+          </div>
+          <label class="inline-check"><input id="useJsonMode" type="checkbox" checked /> 支持时使用 JSON mode</label>
+        </form>
+      </section>
+
+      <section class="card">
+        <div class="toolbar">
+          <div>
+            <h2>4. 测试结果</h2>
+            <p class="muted">耗时由本地服务统计。并行测试时，会同时展示整体耗时和每次模型调用耗时。</p>
+          </div>
+          <div class="actions">
+            <button id="probeBtn" type="button" class="secondary">测试模型可用性</button>
+            <button id="runBtn" type="button">开始测试</button>
+            <button id="downloadJsonBtn" type="button" class="secondary">下载 JSON</button>
+            <button id="downloadCsvBtn" type="button" class="secondary">下载 CSV</button>
+          </div>
+        </div>
+        <div id="status" class="status">等待上传文件和填写测试通道。</div>
+        <div id="progressPanel" class="progress-panel hidden">
+          <div class="progress-top">
+            <strong id="progressLabel">等待开始</strong>
+            <span id="progressPercent">0%</span>
+          </div>
+          <div class="progress-track">
+            <div id="progressBar" class="progress-bar"></div>
+          </div>
+          <div id="progressMeta" class="progress-meta">已完成 0/0，已用时 0s，预计剩余计算中。</div>
+        </div>
+        <div id="probePanel" class="probe-panel hidden">
+          <div class="summary-head">
+            <h3>模型可用性</h3>
+            <p class="muted">正式测试前的轻量探测；OCR 通道会发送一张极小测试图片。</p>
+          </div>
+          <div class="table-wrap">
+            <table class="probe-table">
+              <thead>
+                <tr>
+                  <th>通道</th>
+                  <th>模式</th>
+                  <th>模型</th>
+                  <th>状态</th>
+                  <th>耗时</th>
+                  <th>返回样例/错误原因</th>
+                </tr>
+              </thead>
+              <tbody id="probeBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div id="meta" class="meta"></div>
+        <div id="aggregate" class="aggregate"></div>
+        <div class="summary-block">
+          <div class="table-wrap">
+            <table class="summary-table">
+              <thead>
+                <tr>
+                  <th>通道</th>
+                  <th>模式</th>
+                  <th>模型</th>
+                  <th>任务</th>
+                  <th>调用次数</th>
+                  <th>成功率</th>
+                  <th>失败/断连</th>
+                  <th>平均得分</th>
+                  <th>总用时</th>
+                  <th>平均耗时</th>
+                  <th>最小耗时</th>
+                  <th>最大耗时</th>
+                  <th>稳定性</th>
+                  <th>价格</th>
+                </tr>
+              </thead>
+              <tbody id="summaryBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>文件</th>
+                <th>通道</th>
+                <th>模式</th>
+                <th>模型</th>
+                <th>任务</th>
+                <th>分数</th>
+                <th>耗时</th>
+                <th>状态</th>
+                <th>输出</th>
+              </tr>
+            </thead>
+            <tbody id="resultBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+    <template id="runnerTemplate">
+      <div class="runner-card">
+        <div class="runner-top">
+          <label>
+            通道名
+            <input data-field="name" placeholder="中转站 A" />
+          </label>
+          <label>
+            Mode
+            <select data-field="mode">
+              <option value="text">text</option>
+              <option value="ocr">ocr</option>
+            </select>
+          </label>
+          <button type="button" class="danger" data-action="remove">删除</button>
+        </div>
+        <label>
+          API URL
+          <input data-field="apiUrl" placeholder="https://example.com/v1/chat/completions" />
+        </label>
+        <label>
+          API Key
+          <input data-field="apiKey" type="password" placeholder="sk-..." autocomplete="off" />
+        </label>
+        <label>
+          模型列表，一行一个
+          <textarea data-field="models" rows="4" placeholder="qwen/qwen3.7-max&#10;deepseek/deepseek-v3.2"></textarea>
+        </label>
+      </div>
+    </template>
+    <script src="/app.js"></script>
+  </body>
+</html>

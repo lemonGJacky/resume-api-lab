@@ -1,0 +1,10 @@
+services:
+  resume-api-lab:
+    build:
+      context: .
+      args:
+        NODE_BASE_IMAGE: ${NODE_BASE_IMAGE:-swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/library/node:20-alpine}
+    container_name: resume-api-lab
+    restart: unless-stopped
+    ports:
+      - "3099:3099"
